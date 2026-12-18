@@ -77,13 +77,22 @@ jobs:
           uv run python scripts/validate.py
           uv run reuse lint
 
+      # A tag on HEAD counts as released only when it has a Release: a tag
+      # pushed by hand, or left by a run that failed between creating the tag
+      # and the Release, stops the run for a maintainer to decide, since a
+      # release tag is never moved.
       - name: Choose the tag
         id: tag
         env:
+          GH_TOKEN: ${{ github.token }}
           REQUESTED: ${{ inputs.tag }}
         run: |
           previous=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
           if [ -n "$previous" ] && [ "$(git rev-list -n 1 "$previous")" = "$(git rev-parse HEAD)" ]; then
+            if ! gh release view "$previous" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              echo "::error::main is tagged ${previous}, but ${previous} has no GitHub Release. Create its Release by hand (gh release create ${previous} --verify-tag --generate-notes), or investigate the tag; it is not moved."
+              exit 1
+            fi
             echo "::notice::main is already released as ${previous}; nothing to do."
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -103,9 +112,12 @@ jobs:
             echo "previous=${previous}"
           } >> "$GITHUB_OUTPUT"
 
-      # The tag is created by the Release on the commit this run validated.
-      # The notes are the text given, then GitHub's list of the pull requests
-      # merged since the previous release.
+      # The tag is created first, on the commit this run validated, through
+      # the refs API, which fails when the tag already exists: a tag someone
+      # created after the check above is never reused, so the Release cannot
+      # land on a commit this run did not validate. --verify-tag then makes
+      # the Release use exactly that tag. The notes are the text given, then
+      # GitHub's list of the pull requests merged since the previous release.
       - name: Create the release
         if: steps.tag.outputs.skip == 'false'
         env:
@@ -114,7 +126,12 @@ jobs:
           PREVIOUS: ${{ steps.tag.outputs.previous }}
           NOTES: ${{ inputs.notes }}
         run: |
-          args=(--target "$GITHUB_SHA" --title "${TAG#v}" --generate-notes)
+          if ! gh api "repos/${GITHUB_REPOSITORY}/git/refs" \
+              -f ref="refs/tags/${TAG}" -f sha="$GITHUB_SHA" > /dev/null; then
+            echo "::error::Could not create ${TAG} at ${GITHUB_SHA}; it may have been created meanwhile. Run again with the tag input set, for example ${TAG}.1."
+            exit 1
+          fi
+          args=(--verify-tag --title "${TAG#v}" --generate-notes)
           if [ -n "$PREVIOUS" ]; then
             args+=(--notes-start-tag "$PREVIOUS")
           fi
