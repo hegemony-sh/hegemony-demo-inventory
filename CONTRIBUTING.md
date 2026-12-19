@@ -38,10 +38,21 @@ checked both valid records and rejection of the invalid input being fixed.
 
 ## Releases and the demo
 
-Maintainers publish immutable inventory releases using `vYYYY.MM.DD` tags.
-Never move an existing release tag. Include release notes describing the
-changed records and any effect on the demo; if a date's tag already exists,
-choose a distinct release identifier and update the consumer pin explicitly.
+Maintainers publish immutable inventory releases using `vYYYY.MM.DD` tags,
+with the Release workflow (`.github/workflows/release.yml`). Once the change
+is merged, start it from `main`, describing any effect on the demo:
+
+```bash
+gh workflow run release.yml --repo hegemony-sh/hegemony-demo-inventory --ref main \
+  -f notes="Effect on the demo: ..."
+```
+
+It validates the tree as CI does, then creates today's tag (UTC) on the tip
+of `main` and a GitHub Release. The notes are your text followed by the pull
+requests merged since the previous release. When `main` has not changed since
+the last release, it does nothing. Never move an existing release tag: if
+today's tag already exists, the workflow stops, and you run it again with
+`-f tag=vYYYY.MM.DD.1`.
 
 After the inventory change is merged, validated and released:
 
